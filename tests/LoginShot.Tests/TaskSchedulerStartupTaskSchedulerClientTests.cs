@@ -63,6 +63,55 @@ public class TaskSchedulerStartupTaskSchedulerClientTests
 	}
 
 	[Test]
+	public void SetUnlimitedExecutionTime_WhenTaskExists_UpdatesLimitAndPreservesSettings()
+	{
+		var taskName = $"LoginShot.Tests.{Guid.NewGuid():N}";
+		using var taskService = new TaskService();
+		var registered = false;
+		try
+		{
+			using var definition = taskService.NewTask();
+			definition.RegistrationInfo.Description = "LoginShot test task";
+			definition.Settings.Enabled = false;
+			definition.Settings.ExecutionTimeLimit = TimeSpan.FromHours(72);
+			definition.Settings.DisallowStartIfOnBatteries = true;
+			definition.Settings.StartWhenAvailable = true;
+			definition.Actions.Add(new ExecAction("cmd.exe", "/c exit 0"));
+
+			taskService.RootFolder.RegisterTaskDefinition(
+				taskName,
+				definition,
+				TaskCreation.Create,
+				userId: null,
+				password: null,
+				logonType: TaskLogonType.InteractiveToken);
+			registered = true;
+
+			var client = new TaskSchedulerStartupTaskSchedulerClient();
+			client.SetUnlimitedExecutionTime(taskName);
+
+			using var reloadedTask = taskService.GetTask(taskName);
+			Assert.That(reloadedTask, Is.Not.Null);
+			Assert.Multiple(() =>
+			{
+				Assert.That(reloadedTask!.Definition.Settings.ExecutionTimeLimit, Is.EqualTo(TimeSpan.Zero));
+				Assert.That(reloadedTask.Enabled, Is.False);
+				Assert.That(reloadedTask.Definition.Settings.DisallowStartIfOnBatteries, Is.True);
+				Assert.That(reloadedTask.Definition.Settings.StartWhenAvailable, Is.True);
+				Assert.That(reloadedTask.Definition.RegistrationInfo.Description, Is.EqualTo("LoginShot test task"));
+			});
+			Assert.That(client.HasUnlimitedExecutionTime(taskName), Is.True);
+		}
+		finally
+		{
+			if (registered)
+			{
+				taskService.RootFolder.DeleteTask(taskName, false);
+			}
+		}
+	}
+
+	[Test]
 	public void HasUnlimitedExecutionTimeLimit_WhenElementMissing_ReturnsFalse()
 	{
 		var taskXml = """
