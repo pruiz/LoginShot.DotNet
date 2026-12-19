@@ -51,6 +51,22 @@ public sealed class TaskSchedulerStartupRegistrationService : IStartupRegistrati
 		CleanupLegacyShortcut();
 	}
 
+	public bool EnsureRegisteredTaskUsesUnlimitedRuntime()
+	{
+		if (!schedulerClient.TaskExists(taskName))
+		{
+			return false;
+		}
+
+		if (schedulerClient.HasUnlimitedExecutionTime(taskName))
+		{
+			return false;
+		}
+
+		schedulerClient.SetUnlimitedExecutionTime(taskName);
+		return true;
+	}
+
 	private void CleanupLegacyShortcut()
 	{
 		if (fileSystem.FileExists(legacyShortcutPath))

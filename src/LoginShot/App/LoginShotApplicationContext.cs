@@ -66,6 +66,7 @@ internal sealed class LoginShotApplicationContext : ApplicationContext
 		sessionEventSource.SessionEventReceived += OnSessionEventReceived;
 
 		startupRegistrationService = CreateStartupRegistrationService();
+		TryEnsureStartupTaskUsesUnlimitedRuntime();
 
 		startAfterLoginMenuItem = new ToolStripMenuItem("Start after login")
 		{
@@ -299,6 +300,21 @@ internal sealed class LoginShotApplicationContext : ApplicationContext
 			legacyShortcutPath,
 			schedulerClient,
 			fileSystem);
+	}
+
+	private void TryEnsureStartupTaskUsesUnlimitedRuntime()
+	{
+		try
+		{
+			if (startupRegistrationService.EnsureRegisteredTaskUsesUnlimitedRuntime())
+			{
+				logger.LogInformation("Updated existing startup task to use unlimited execution time");
+			}
+		}
+		catch (Exception exception)
+		{
+			logger.LogWarning(exception, "Failed to update existing startup task execution time limit");
+		}
 	}
 
 	private void RefreshCameraMenuItems()

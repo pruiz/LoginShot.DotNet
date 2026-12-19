@@ -99,6 +99,7 @@ LoginShot can self-register for user startup from the tray menu using Windows Ta
 - `Start after login` disabled: app removes that scheduled task.
 - Task action launches LoginShot with `--startup-trigger=logon`.
 - The task has no execution time limit, so Windows does not stop LoginShot after its default 72 hours.
+- On startup, if the `LoginShot.StartAfterLogin` task already exists with a missing or finite execution time limit, LoginShot updates the existing task in place to remove the limit while preserving its enabled state and other settings.
 
 Startup registration is user-scoped and generally does not require admin rights. Some machine policies can still block Task Scheduler registration.
 

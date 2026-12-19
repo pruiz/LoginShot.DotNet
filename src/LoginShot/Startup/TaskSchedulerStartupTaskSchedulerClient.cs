@@ -1,5 +1,7 @@
 ﻿using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Xml;
+using System.Xml.Linq;
 using Microsoft.Win32.TaskScheduler;
 
 namespace LoginShot.Startup;
@@ -20,30 +22,25 @@ internal sealed class TaskSchedulerStartupTaskSchedulerClient : IStartupTaskSche
 		return task?.Enabled == true;
 	}
 
+	public bool HasUnlimitedExecutionTime(string taskName)
+	{
+		using var taskService = new TaskService();
+		using var task = taskService.GetTask(taskName);
+		if (task is null)
+		{
+			return false;
+		}
+
+		return HasUnlimitedExecutionTimeLimit(task.Xml);
+	}
+
 	public void RegisterLogonTask(string taskName, string executablePath, string arguments, string description)
 	{
 		try
 		{
 			using var taskService = new TaskService();
 			var taskDefinition = taskService.NewTask();
-
-			taskDefinition.RegistrationInfo.Description = description;
-			taskDefinition.Principal.RunLevel = TaskRunLevel.LUA;
-			taskDefinition.Principal.LogonType = TaskLogonType.InteractiveToken;
-			taskDefinition.Settings.MultipleInstances = TaskInstancesPolicy.IgnoreNew;
-			taskDefinition.Settings.StartWhenAvailable = true;
-			taskDefinition.Settings.DisallowStartIfOnBatteries = false;
-			taskDefinition.Settings.StopIfGoingOnBatteries = false;
-			taskDefinition.Settings.ExecutionTimeLimit = TimeSpan.Zero;
-
-			var currentUser = WindowsIdentity.GetCurrent().Name;
-			taskDefinition.Triggers.Add(new LogonTrigger
-			{
-				Enabled = true,
-				UserId = currentUser
-			});
-
-			taskDefinition.Actions.Add(new ExecAction(executablePath, arguments, Path.GetDirectoryName(executablePath)));
+			ConfigureLogonTaskDefinition(taskDefinition, executablePath, arguments, description);
 
 			taskService.RootFolder.RegisterTaskDefinition(
 				taskName,
@@ -60,6 +57,31 @@ internal sealed class TaskSchedulerStartupTaskSchedulerClient : IStartupTaskSche
 		catch (COMException exception) when (IsAccessDenied(exception))
 		{
 			throw CreateAccessDeniedException("register", taskName, exception);
+		}
+	}
+
+	public void SetUnlimitedExecutionTime(string taskName)
+	{
+		try
+		{
+			using var taskService = new TaskService();
+			using var task = taskService.GetTask(taskName);
+			if (task is null)
+			{
+				return;
+			}
+
+			var definition = task.Definition;
+			definition.Settings.ExecutionTimeLimit = TimeSpan.Zero;
+			task.RegisterChanges();
+		}
+		catch (UnauthorizedAccessException exception)
+		{
+			throw CreateAccessDeniedException("update", taskName, exception);
+		}
+		catch (COMException exception) when (IsAccessDenied(exception))
+		{
+			throw CreateAccessDeniedException("update", taskName, exception);
 		}
 	}
 
@@ -83,6 +105,60 @@ internal sealed class TaskSchedulerStartupTaskSchedulerClient : IStartupTaskSche
 		catch (COMException exception) when (IsAccessDenied(exception))
 		{
 			throw CreateAccessDeniedException("delete", taskName, exception);
+		}
+	}
+
+	internal static void ConfigureLogonTaskDefinition(
+		TaskDefinition taskDefinition,
+		string executablePath,
+		string arguments,
+		string description)
+	{
+		taskDefinition.RegistrationInfo.Description = description;
+		taskDefinition.Principal.RunLevel = TaskRunLevel.LUA;
+		taskDefinition.Principal.LogonType = TaskLogonType.InteractiveToken;
+		taskDefinition.Settings.MultipleInstances = TaskInstancesPolicy.IgnoreNew;
+		taskDefinition.Settings.StartWhenAvailable = true;
+		taskDefinition.Settings.DisallowStartIfOnBatteries = false;
+		taskDefinition.Settings.StopIfGoingOnBatteries = false;
+		taskDefinition.Settings.ExecutionTimeLimit = TimeSpan.Zero;
+
+		var currentUser = WindowsIdentity.GetCurrent().Name;
+		taskDefinition.Triggers.Add(new LogonTrigger
+		{
+			Enabled = true,
+			UserId = currentUser
+		});
+
+		taskDefinition.Actions.Add(new ExecAction(executablePath, arguments, Path.GetDirectoryName(executablePath)));
+	}
+
+	internal static bool HasUnlimitedExecutionTimeLimit(string taskXml)
+	{
+		if (string.IsNullOrWhiteSpace(taskXml))
+		{
+			return false;
+		}
+
+		try
+		{
+			var document = XDocument.Parse(taskXml);
+			var settings = document.Root?
+				.Elements()
+				.FirstOrDefault(element => element.Name.LocalName == "Settings");
+			var executionTimeLimit = settings?
+				.Elements()
+				.FirstOrDefault(element => element.Name.LocalName == "ExecutionTimeLimit");
+			if (executionTimeLimit is null)
+			{
+				return false;
+			}
+
+			return XmlConvert.ToTimeSpan(executionTimeLimit.Value.Trim()) == TimeSpan.Zero;
+		}
+		catch (Exception exception) when (exception is XmlException or FormatException or OverflowException)
+		{
+			return false;
 		}
 	}
 
