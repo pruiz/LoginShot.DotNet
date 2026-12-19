@@ -34,6 +34,7 @@ internal sealed class TaskSchedulerStartupTaskSchedulerClient : IStartupTaskSche
 			taskDefinition.Settings.StartWhenAvailable = true;
 			taskDefinition.Settings.DisallowStartIfOnBatteries = false;
 			taskDefinition.Settings.StopIfGoingOnBatteries = false;
+			taskDefinition.Settings.ExecutionTimeLimit = TimeSpan.Zero;
 
 			var currentUser = WindowsIdentity.GetCurrent().Name;
 			taskDefinition.Triggers.Add(new LogonTrigger
