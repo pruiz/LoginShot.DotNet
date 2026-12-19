@@ -111,6 +111,58 @@ public class TaskSchedulerStartupRegistrationServiceTests
 		});
 	}
 
+	[Test]
+	public void EnsureRegisteredTaskUsesUnlimitedRuntime_WhenTaskMissing_DoesNotUpdate()
+	{
+		var fileSystem = new FakeFileSystem();
+		var schedulerClient = new FakeTaskSchedulerClient();
+		var service = CreateService(fileSystem, schedulerClient);
+
+		var updated = service.EnsureRegisteredTaskUsesUnlimitedRuntime();
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(updated, Is.False);
+			Assert.That(schedulerClient.SetUnlimitedExecutionTimeCalls, Is.EqualTo(0));
+		});
+	}
+
+	[Test]
+	public void EnsureRegisteredTaskUsesUnlimitedRuntime_WhenTaskAlreadyUnlimited_DoesNotUpdate()
+	{
+		var fileSystem = new FakeFileSystem();
+		var schedulerClient = new FakeTaskSchedulerClient();
+		var service = CreateService(fileSystem, schedulerClient);
+		service.Enable();
+
+		var updated = service.EnsureRegisteredTaskUsesUnlimitedRuntime();
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(updated, Is.False);
+			Assert.That(schedulerClient.SetUnlimitedExecutionTimeCalls, Is.EqualTo(0));
+		});
+	}
+
+	[Test]
+	public void EnsureRegisteredTaskUsesUnlimitedRuntime_WhenTaskHasLimitedRuntime_UpdatesTask()
+	{
+		var fileSystem = new FakeFileSystem();
+		var schedulerClient = new FakeTaskSchedulerClient();
+		var service = CreateService(fileSystem, schedulerClient);
+		service.Enable();
+		schedulerClient.UnlimitedRuntime = false;
+
+		var updated = service.EnsureRegisteredTaskUsesUnlimitedRuntime();
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(updated, Is.True);
+			Assert.That(schedulerClient.SetUnlimitedExecutionTimeCalls, Is.EqualTo(1));
+			Assert.That(schedulerClient.UnlimitedRuntime, Is.True);
+		});
+	}
+
 	private static TaskSchedulerStartupRegistrationService CreateService(
 		FakeFileSystem fileSystem,
 		FakeTaskSchedulerClient schedulerClient)
@@ -131,6 +183,8 @@ public class TaskSchedulerStartupRegistrationServiceTests
 
 		public int RegisterCalls { get; private set; }
 		public int DeleteCalls { get; private set; }
+		public int SetUnlimitedExecutionTimeCalls { get; private set; }
+		public bool UnlimitedRuntime { get; set; } = true;
 		public string? LastArguments { get; private set; }
 
 		public bool TaskExists(string taskName)
@@ -143,12 +197,24 @@ public class TaskSchedulerStartupRegistrationServiceTests
 			return enabled;
 		}
 
+		public bool HasUnlimitedExecutionTime(string taskName)
+		{
+			return UnlimitedRuntime;
+		}
+
 		public void RegisterLogonTask(string taskName, string executablePath, string arguments, string description)
 		{
 			RegisterCalls++;
 			exists = true;
 			enabled = true;
+			UnlimitedRuntime = true;
 			LastArguments = arguments;
+		}
+
+		public void SetUnlimitedExecutionTime(string taskName)
+		{
+			SetUnlimitedExecutionTimeCalls++;
+			UnlimitedRuntime = true;
 		}
 
 		public void DeleteTask(string taskName)
